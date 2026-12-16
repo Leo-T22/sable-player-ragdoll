@@ -89,9 +89,11 @@ public final class RenderedModelExtractor {
         List<TexturedQuad> quads = capturePartQuads(part, parentPose, animated);
         List<Box> boxes = boxes(quads);
         Map<String, ModelPart> children = children(part);
-        boolean structuralContainer = boxes.isEmpty() && !children.isEmpty();
+        // A part with no captured geometry is a pivot, an attachment point or an empty EMF state node.
+        // It must never become a ragdoll body, but its children still belong to the nearest real parent.
+        boolean hasGeometry = !boxes.isEmpty();
         String childParentName = parentName;
-        if (!structuralContainer) {
+        if (hasGeometry) {
             PartRole role = inferRole(name);
             Pose pose = transformedPose(parentPose, part, animated);
             boolean attachment = inferAttachment(name, role, boxes);

@@ -17,11 +17,12 @@ public final class EmfVanillaModelCompat {
     private static final Class<?> STATEFUL_PART = optionalClass(
             "traben.entity_model_features.models.parts.EMFModelPartWithState");
     private static final Field CURRENT_VARIANT = optionalField("currentModelVariant");
+    // Removed from EMF in 3.2: only used to detach a render callback when the field still exists.
     private static final Field START_RENDER = optionalDeclaredField("startOfRenderRunnable");
     private static final Method SET_VARIANT = optionalMethod("setVariantStateTo", int.class);
+    private static final Method GET_ROOT = optionalMethod("getRoot");
     private static final boolean AVAILABLE = STATEFUL_PART != null
             && CURRENT_VARIANT != null
-            && START_RENDER != null
             && SET_VARIANT != null;
     private static final Map<Class<?>, List<Field>> MODEL_PART_FIELDS = new ConcurrentHashMap<>();
     private static final AtomicBoolean WARNED = new AtomicBoolean();
@@ -39,9 +40,7 @@ public final class EmfVanillaModelCompat {
         Map<ModelPart, Object> renderCallbacks = new IdentityHashMap<>();
         try {
             for (ModelPart part : fieldParts(model)) {
-                if (STATEFUL_PART.isInstance(part)) {
-                    variants.put(part, CURRENT_VARIANT.getInt(part));
-                }
+                collectStateful(part, variants);
             }
             if (variants.isEmpty()) {
                 return Session.inactive();
@@ -49,8 +48,8 @@ public final class EmfVanillaModelCompat {
             for (ModelPart part : variants.keySet()) {
                 SET_VARIANT.invoke(part, 0);
             }
-            for (ModelPart part : fieldParts(model)) {
-                if (STATEFUL_PART.isInstance(part)) {
+            if (START_RENDER != null) {
+                for (ModelPart part : variants.keySet()) {
                     Object callback = START_RENDER.get(part);
                     if (callback != null) {
                         renderCallbacks.put(part, callback);
@@ -63,6 +62,20 @@ public final class EmfVanillaModelCompat {
             restore(variants, renderCallbacks);
             warnUnavailable(error);
             return Session.inactive();
+        }
+    }
+
+    private static void collectStateful(ModelPart part, Map<ModelPart, Integer> variants) throws ReflectiveOperationException {
+        if (!STATEFUL_PART.isInstance(part) || variants.containsKey(part)) {
+            return;
+        }
+        variants.put(part, CURRENT_VARIANT.getInt(part));
+        // The root drives EMF animations, so it must be switched to the vanilla variant too.
+        if (GET_ROOT != null) {
+            Object root = GET_ROOT.invoke(part);
+            if (root instanceof ModelPart rootPart) {
+                collectStateful(rootPart, variants);
+            }
         }
     }
 
