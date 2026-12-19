@@ -58,14 +58,14 @@ public final class RenderedModelExtractor {
         AgeableTransforms ageableTransforms = AgeableTransforms.forModel(model);
         for (RootPart root : rootParts(model)) {
             knownNames.putIfAbsent(root.part(), root.name());
-            PoseStack poseStack = ageableTransforms.basePose(root.part());
-            collectPart(knownNames.getOrDefault(root.part(), root.name()), null, root.part(), knownNames, parts, visited, poseStack, animated);
+            PoseStack poseStack = new PoseStack();
+            collectPart(knownNames.getOrDefault(root.part(), root.name()), null, root.part(), knownNames, parts, visited, poseStack, animated, ageableTransforms, 0);
         }
         for (RootPart root : declaredFieldParts(model)) {
             if (!visited.contains(root.part())) {
                 knownNames.putIfAbsent(root.part(), root.name());
-                PoseStack poseStack = ageableTransforms.basePose(root.part());
-                collectPart(knownNames.getOrDefault(root.part(), root.name()), null, root.part(), knownNames, parts, visited, poseStack, animated);
+                PoseStack poseStack = new PoseStack();
+                collectPart(knownNames.getOrDefault(root.part(), root.name()), null, root.part(), knownNames, parts, visited, poseStack, animated, ageableTransforms, 0);
             }
         }
 
@@ -80,12 +80,20 @@ public final class RenderedModelExtractor {
             Map<String, ExtractedPart> parts,
             Set<ModelPart> visited,
             PoseStack parentPose,
-            boolean animated
+            boolean animated,
+            AgeableTransforms ageableTransforms,
+            int activeGroups
     ) {
         if (!visited.add(part) || parts.containsKey(name) || !part.visible) {
             return;
         }
 
+        parentPose.pushPose();
+        int groupBit = ageableTransforms.groupBit(part);
+        if ((activeGroups & groupBit) == 0) {
+            ageableTransforms.applyBasePose(parentPose, part);
+            activeGroups |= groupBit;
+        }
         List<TexturedQuad> quads = capturePartQuads(part, parentPose, animated);
         List<Box> boxes = boxes(quads);
         Map<String, ModelPart> children = children(part);
@@ -102,11 +110,10 @@ public final class RenderedModelExtractor {
             childParentName = name;
         }
 
-        parentPose.pushPose();
         applyPose(parentPose, part, animated);
         for (Map.Entry<String, ModelPart> child : children.entrySet()) {
             String childName = knownNames.getOrDefault(child.getValue(), child.getKey());
-            collectPart(childName, childParentName, child.getValue(), knownNames, parts, visited, parentPose, animated);
+            collectPart(childName, childParentName, child.getValue(), knownNames, parts, visited, parentPose, animated, ageableTransforms, activeGroups);
         }
         parentPose.popPose();
     }
@@ -396,9 +403,13 @@ public final class RenderedModelExtractor {
             }
         }
 
-        private PoseStack basePose(ModelPart root) {
-            PoseStack poseStack = new PoseStack();
-            AgeableGroup group = this.rootGroups.getOrDefault(root, AgeableGroup.NONE);
+        private int groupBit(ModelPart part) {
+            AgeableGroup group = this.rootGroups.getOrDefault(part, AgeableGroup.NONE);
+            return group == AgeableGroup.NONE ? 0 : 1 << group.ordinal();
+        }
+
+        private void applyBasePose(PoseStack poseStack, ModelPart part) {
+            AgeableGroup group = this.rootGroups.getOrDefault(part, AgeableGroup.NONE);
             if (group == AgeableGroup.HEAD) {
                 if (this.scaleHead) {
                     float scale = 1.5F / this.babyHeadScale;
@@ -410,7 +421,6 @@ public final class RenderedModelExtractor {
                 poseStack.scale(scale, scale, scale);
                 poseStack.translate(0.0F, this.bodyYOffset / 16.0F, 0.0F);
             }
-            return poseStack;
         }
 
         private static Iterable<ModelPart> invokeModelParts(AgeableListModel<?> model, String methodName)
