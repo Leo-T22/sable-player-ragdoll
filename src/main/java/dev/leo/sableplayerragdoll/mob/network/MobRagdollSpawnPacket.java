@@ -16,6 +16,7 @@ import net.minecraft.world.entity.LivingEntity;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public record MobRagdollSpawnPacket(int entityId, String entityType, float bodyYaw, List<Part> parts) implements CustomPacketPayload {
+    private static final int QUAD_WIRE_BYTES = Float.BYTES * (3 + 4 * 5);
     public static final Type<MobRagdollSpawnPacket> TYPE = new Type<>(
             ResourceLocation.fromNamespaceAndPath(SablePlayerRagdoll.MOD_ID, "mob_ragdoll_spawn")
     );
@@ -82,17 +83,27 @@ public record MobRagdollSpawnPacket(int entityId, String entityType, float bodyY
         }
     }
 
+    // Decode the exact count written by encode(). Clamping the count would leave bytes unread
+    // and desynchronize the remainder of the packet.
+    private static int readCount(RegistryFriendlyByteBuf buffer, String elementName, int minBytesPerElement) {
+        int count = buffer.readVarInt();
+        if (count < 0 || count > buffer.readableBytes() / minBytesPerElement) {
+            throw new IllegalArgumentException("Invalid mob ragdoll " + elementName + " count: " + count);
+        }
+        return count;
+    }
+
     private static MobRagdollSpawnPacket decode(RegistryFriendlyByteBuf buffer) {
         int entityId = buffer.readVarInt();
         String entityType = buffer.readUtf(256);
         float bodyYaw = buffer.readFloat();
-        int count = Math.min(buffer.readVarInt(), 64);
-        List<Part> parts = new ArrayList<>(count);
+        int count = readCount(buffer, "part", 1);
+        List<Part> parts = new ArrayList<>(Math.min(count, 64));
         for (int i = 0; i < count; i++) {
             MobPartRole role = buffer.readEnum(MobPartRole.class);
             String partName = buffer.readUtf(128);
-            int keepNameCount = Math.min(buffer.readVarInt(), 64);
-            List<String> keepPartNames = new ArrayList<>(keepNameCount);
+            int keepNameCount = readCount(buffer, "keep-part", 1);
+            List<String> keepPartNames = new ArrayList<>(Math.min(keepNameCount, 64));
             for (int k = 0; k < keepNameCount; k++) {
                 keepPartNames.add(buffer.readUtf(128));
             }
@@ -118,8 +129,8 @@ public record MobRagdollSpawnPacket(int entityId, String entityType, float bodyY
             float xSize = buffer.readFloat();
             float ySize = buffer.readFloat();
             float zSize = buffer.readFloat();
-            int quadCount = Math.min(buffer.readVarInt(), 128);
-            List<Quad> quads = new ArrayList<>(quadCount);
+            int quadCount = readCount(buffer, "quad", QUAD_WIRE_BYTES);
+            List<Quad> quads = new ArrayList<>(Math.min(quadCount, 128));
             for (int q = 0; q < quadCount; q++) {
                 float normalX = buffer.readFloat();
                 float normalY = buffer.readFloat();
