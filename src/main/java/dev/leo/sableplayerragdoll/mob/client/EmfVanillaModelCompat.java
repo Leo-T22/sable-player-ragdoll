@@ -70,12 +70,9 @@ public final class EmfVanillaModelCompat {
             return;
         }
         variants.put(part, CURRENT_VARIANT.getInt(part));
-        // The root drives EMF animations, so it must be switched to the vanilla variant too.
-        if (GET_ROOT != null) {
-            Object root = GET_ROOT.invoke(part);
-            if (root instanceof ModelPart rootPart) {
-                collectStateful(rootPart, variants);
-            }
+        // The root drives EMF animations, so switch it to the vanilla variant too.
+        if (GET_ROOT != null && GET_ROOT.invoke(part) instanceof ModelPart root) {
+            collectStateful(root, variants);
         }
     }
 
